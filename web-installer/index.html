@@ -17,13 +17,19 @@
 </head>
 <body>
 <h1>Agent Pilot</h1>
-<p>Voice remote for Claude Code / Codex on M5StickS3. Use Chrome or Edge on a computer (Web Serial).</p>
+<p>Voice remote for Claude Code / Codex on M5StickS3. Use Chrome or Edge on a computer (Web Serial).
+Code and full instructions: <a href="https://github.com/Autilos/agent-pilot-m5sticks3">github.com/Autilos/agent-pilot-m5sticks3</a>.</p>
+<p class="note" lang="pl"><b>Po polsku:</b> otwórz tę stronę w Chrome albo Edge na komputerze, podłącz M5StickS3
+kablem USB-C z transmisją danych, kliknij <b>Connect</b>, wybierz port pilota, a potem <b>Install Agent Pilot</b> (krok 1). Potem wklej linię z
+<code>python3 -m agentpilot device --print</code> i kliknij <b>Send to the device</b> (krok 2).
+Instrukcja: <a href="https://github.com/Autilos/agent-pilot-m5sticks3/blob/main/README.pl.md">README.pl.md</a>.</p>
 
 <h2>1. Install the firmware</h2>
-<p>Connect the M5StickS3 with a USB-C <b>data</b> cable and click:</p>
+<p>Connect the M5StickS3 with a USB-C <b>data</b> cable, click <b>Connect</b>, pick the port, then <b>Install Agent Pilot</b>:</p>
 <esp-web-install-button manifest="manifest.json"></esp-web-install-button>
-<p class="note">If the port does not show up: try another cable, then put the StickS3 into download mode
-(see the M5Stack docs for StickS3) and try again.</p>
+<p class="note">If the port does not show up: try another cable (many cables only charge), then put the StickS3
+into download mode (see the M5Stack docs for StickS3) and try again. Safari and Firefox have no Web Serial.
+The firmware is generic: it holds no Wi-Fi name, password or token until you send them in step 2.</p>
 
 <h2>2. Put Wi-Fi and the token on the device</h2>
 <p>On your computer run <code>python3 -m agentpilot device --print</code> (after

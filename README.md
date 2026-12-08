@@ -6,9 +6,16 @@ back as speech from the tiny speaker plus text on the screen. The remote also **
 needs your approval or has finished**, keeps voice **notes** in a folder or Obsidian vault, and works as
 an **alarm clock with reminders** you set by voice.
 
-[Polska wersja: README.pl.md](README.pl.md)
+[Polska wersja: README.pl.md](README.pl.md) · [Browser installer](https://autilos.github.io/agent-pilot-m5sticks3/) · [Download the firmware (Release v0.1.0)](https://github.com/Autilos/agent-pilot-m5sticks3/releases/tag/v0.1.0)
 
-![Cat and dog characters: idle, listening, thinking, talking](docs/characters.png)
+<p>
+  <img src="docs/pilot.jpg" alt="A real M5StickS3 running Agent Pilot: the cat on screen and an alarm" width="300">
+  <img src="docs/characters.png" alt="Cat and dog characters: idle, listening, thinking, talking" width="480">
+</p>
+
+**About.** Agent Pilot was built by Wojciech Nowak (Marketing Krok po Kroku) to give AI agents commands by
+voice, without sitting down at the keyboard. The story and everyday use are in the article (in Polish):
+[Asystent AI głosowy w kieszeni: pilot M5StickS3 za 109 zł](https://marketingkrokpokroku.pl/asystent-ai-glosowy-pilot-m5sticks3/).
 
 ```
 M5StickS3  --home Wi-Fi-->  your computer: server/ (Python)  -->  claude -p / codex exec / orca / API
@@ -17,22 +24,35 @@ M5StickS3  --home Wi-Fi-->  your computer: server/ (Python)  -->  claude -p / co
  beeps on hook events  <--   Claude Code hooks (Notification / Stop) on the same computer
 ```
 
-## 1. What to buy
+## 1. What to buy and what you need
 
-- **M5StickS3** (ESP32-S3, 1.14" screen, microphone, speaker, battery): https://docs.m5stack.com/en/core/sticks3
+**Required:**
+
+- **M5StickS3** (ESP32-S3, 1.14" screen, microphone, speaker, battery), about 109 PLN in Poland:
+  https://docs.m5stack.com/en/core/sticks3
 - A **USB-C cable that carries data** (a charge-only cable will not show the device to the computer).
-- A computer that stays on while you use the remote (macOS or Linux), on the same **2.4 GHz** Wi-Fi.
+- A macOS or Linux computer that stays on while you use the remote, on the same **2.4 GHz** Wi-Fi
+  (or a small Linux VPS, section 8).
+- Python 3.10+ and an agent you are already logged in to: Claude Code (`claude`), Codex (`codex`), an Orca
+  bot, or a Claude API key.
+- Chrome or Edge on the computer, if you want to flash the firmware from the browser.
+
+**Optional:** an ElevenLabs key (nicer voice; without it the system voice speaks), an Obsidian vault (for
+notes), PlatformIO (only if you want to build the firmware yourself), `pyserial` (set up the device over USB
+from the terminal instead of the browser), `git` (you can also download the code as a ZIP).
 
 ## 2. Install, step by step
 
-You need Python 3.10+ and, for the agent you pick, a working `claude` (Claude Code) or `codex` CLI that you
-are already logged in to.
+You type the commands in a terminal (macOS: Applications → Utilities → Terminal). Step 2 takes longest
+(it downloads the speech model).
 
 **Step 1. Get the code**
 
 ```sh
-git clone <this repository> agent-pilot && cd agent-pilot/server
+git clone https://github.com/Autilos/agent-pilot-m5sticks3.git agent-pilot && cd agent-pilot/server
 ```
+
+No git? On the repository page click **Code → Download ZIP**, unzip it and open the `server` folder.
 
 **Step 2. Speech-to-text in its own virtual environment** (~1 GB with the `small` model; downloaded once,
 then it works offline). Use a separate venv: in some system Pythons faster-whisper crashes with
@@ -67,9 +87,13 @@ Non-interactive: `setup --answers answers.json` with the same keys (see `server/
 
 **Step 4. Put the firmware on the device**
 
-- *No tools needed:* open the browser installer (`web-installer/`, served over https or localhost, see
-  `web-installer/README.md`) in Chrome or Edge, connect the StickS3 and click **Install**.
-- *With PlatformIO:* `cd firmware && pio run -t upload`.
+- *No developer tools needed:* open **https://autilos.github.io/agent-pilot-m5sticks3/** in Chrome or Edge on
+  a computer, connect the StickS3 with a USB-C data cable, click **Connect**, pick the device's port, then
+  **Install Agent Pilot**. This flashes the ready-made, generic firmware 0.1.0 (no Wi-Fi name, password or token inside; you
+  add them in step 5). Safari and Firefox have no Web Serial. The same file is in
+  [Release v0.1.0](https://github.com/Autilos/agent-pilot-m5sticks3/releases/tag/v0.1.0).
+- *With PlatformIO:* `cd firmware && pio run -t upload` (the firmware then already holds your Wi-Fi and token
+  from `secrets.h`, and you can skip step 5).
 
 **Step 5. Give the device your Wi-Fi and token** (they are stored in the device's own memory)
 
@@ -77,6 +101,9 @@ Non-interactive: `setup --answers answers.json` with the same keys (see `server/
 ~/.venvs/agent-pilot/bin/python -m agentpilot device         # over USB, needs pyserial
 ~/.venvs/agent-pilot/bin/python -m agentpilot device --print  # or paste this line into the browser installer
 ```
+
+In the browser: paste the `CFG {...}` line into the box in step 2 of the installer page and click **Send to
+the device**. The remote saves it, restarts and joins the Wi-Fi.
 
 If you built with PlatformIO after running the wizard, `secrets.h` already contains these values.
 
@@ -166,9 +193,11 @@ waiting reply), `SONG` (Jingle Bells), `BEEP`, `INFO`, `CFG?`. The log shows `[r
 - One agent at a time; commands are processed in order.
 - Built-in fonts have no diacritics: the screen shows ASCII ("zolw" for "żółw"); speech keeps them.
 - Voice alarm commands are understood in English and Polish.
-- Tested: server unit tests, the firmware builds, and a run with the real `claude -p` on macOS. The new
-  firmware has not yet been run on a device; the server on Linux (Ubuntu 24.04) was tested in VPS mode with the real
-  `claude -p` (section 8); the Codex/Orca/API adapters were tested with fakes only.
+- Tested: server unit tests, the firmware build, and a run on a real M5StickS3 (08.12.2026, home mode, server
+  on macOS): a Claude Code command answered by voice in about 9 s, beeps from Claude Code hooks, a reminder, a
+  voice note, Jingle Bells, the cat and the dog, the system voice and ElevenLabs. The server on Linux (Ubuntu
+  24.04) was tested in VPS mode with the real `claude -p` (section 8), but the firmware's HTTPS path has not
+  yet been run on a device. The Codex/Orca/API adapters were tested with fakes only.
 
 ## 8. VPS mode (no computer at home)
 
@@ -189,7 +218,7 @@ You need: a Linux VPS (tested on Ubuntu 24.04, 4 vCPU) with about **1 GB of free
 **Step 1. Code and speech-to-text** (as an ordinary user, not root)
 
 ```sh
-git clone <this repository> ~/agent-pilot
+git clone https://github.com/Autilos/agent-pilot-m5sticks3.git ~/agent-pilot
 python3 -m venv ~/agent-pilot/venv
 ~/agent-pilot/venv/bin/pip install -r ~/agent-pilot/server/requirements-voice.txt
 ```
@@ -253,7 +282,43 @@ request needs the token. Hook events (`/event`) are refused when they come throu
 tested end to end from a computer; the firmware's HTTPS path builds and passes the logic tests but has not yet
 been run on a device.
 
-## 9. Development
+## 9. Troubleshooting
+
+**The computer does not see the remote** (the installer shows no port, `agentpilot device` finds nothing).
+Most often it is a charge-only cable: use a USB-C cable that carries data (one that shows a phone on the
+computer). Then try another USB port, without an adapter. If still nothing, put the StickS3 into download
+mode (see the M5Stack docs for StickS3) and try again. In the browser only Chrome or Edge work.
+
+**The remote shows "No Wi-Fi".** The ESP32 joins **2.4 GHz** networks only. If your router uses one name for
+2.4 and 5 GHz, turn on a separate 2.4 GHz network or a compatibility mode. Check upper/lower case in the
+network name and password, then send the settings again (step 5).
+
+**iPhone hotspot.** Settings → Personal Hotspot → turn on **Maximize Compatibility**. Without it the iPhone may
+broadcast on 5 GHz only and the remote will not see it. Keep the hotspot settings screen open on the iPhone the
+first time the remote connects. In home mode the computer running the server must be on the same hotspot; to
+go without a computer nearby use VPS mode (section 8).
+
+**The remote shows "No server".** Check that the server runs (`curl http://localhost:8788/health`), that the
+computer and the remote are on the same network, and that the computer's address from the wizard has not
+changed (the router may give it a new IP; then run the wizard and step 5 again). On macOS, the first start
+asks whether Python may accept incoming connections: click **Allow**. If you clicked "Deny": System Settings
+→ Network → Firewall → Options, and allow incoming connections for Python.
+
+**`OMP: Error #15` at start or during transcription.** One Python has two copies of the OpenMP library (for
+example through Anaconda or other packages). Use the separate environment from step 2 (`~/.venvs/agent-pilot`)
+and start the server with its Python, not the system one.
+
+**The remote stopped connecting after a token change** (the screen shows "Bad token"). The wizard makes a new
+token every time. Send it to the remote again (`python -m agentpilot device`, or the line from
+`device --print` in the installer) and restart the server.
+
+**Claude Code says it cannot do something.** In headless mode it cannot ask for permission, so tools that need
+approval are refused. Allow specific tools in `agent.claude_args` (section 4).
+
+**Something else.** Connect the remote over USB, open a serial monitor (115200) and type `STATE` (section 6).
+You can report a bug in this repository's Issues tab (without the token or passwords).
+
+## 10. Development
 
 ```sh
 cd server && python3 -m pytest -q          # server, adapters, wizard, hook
