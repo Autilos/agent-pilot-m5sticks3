@@ -1,0 +1,26 @@
+# Linux server / VPS (systemd SYSTEM service, runs as an ordinary user, starts at boot without a login).
+# Replace USER and the paths, then:
+#   sudo cp autostart/agent-pilot-vps.service /etc/systemd/system/agent-pilot.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now agent-pilot
+#   journalctl -u agent-pilot -f            # logs (timings only, no recordings or text)
+[Unit]
+Description=Agent Pilot server (VPS mode)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=USER
+WorkingDirectory=/home/USER/agent-pilot/server
+# The agent (claude / codex) must be on PATH for this user.
+Environment=PATH=/home/USER/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=AGENT_PILOT_CONFIG=/home/USER/.config/agent-pilot/config.json
+ExecStart=/home/USER/agent-pilot/venv/bin/python -m agentpilot start
+Restart=on-failure
+RestartSec=5
+# faster-whisper "small" needs ~0.6-1 GB while transcribing; cap it so it cannot starve other services.
+MemoryMax=2G
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

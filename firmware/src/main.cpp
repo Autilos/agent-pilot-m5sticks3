@@ -12,7 +12,8 @@
 //
 // Configuration (Wi-Fi, server address, token) lives in NVS. It is written over USB serial by the setup
 // tool (`python3 -m agentpilot device`) or the browser installer: one line `CFG {"ssid":..,"pass":..,
-// "host":..,"port":..,"token":..}`. A PlatformIO build may also bake defaults in include/secrets.h.
+// "host":..,"port":..,"token":..}` (VPS mode: "url":"https://..." instead of host/port). A PlatformIO
+// build may also bake defaults in include/secrets.h.
 // Features (character, alarms, notes, voice) come from the server's /status, so changing them needs
 // no re-flash.
 #include <Arduino.h>
@@ -22,10 +23,12 @@
 #include <M5Unified.h>
 #include <Preferences.h>
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
 
 #include <atomic>
 #include <vector>
 
+#include "ca_letsencrypt.h"
 #include "cat.h"
 #include "dog.h"
 #include "logic.h"
@@ -40,6 +43,12 @@
 #define PILOT_PORT 8788
 #define PILOT_TOKEN ""
 #endif
+#ifndef PILOT_URL
+#define PILOT_URL ""
+#endif
+
+// TLS handshake (mbedTLS) in VPS mode needs more than the default 8 KB loop stack.
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);
 
 #define LOG(...) Serial.printf(__VA_ARGS__)
 
@@ -96,6 +105,8 @@ static bool configured = false;
 static Preferences nvs;
 static IPAddress serverIp;
 static bool ipKnown = false;
+static WiFiClient plainClient;
+static WiFiClientSecure tlsClient;
 
 static String agentName = "Agent";
 static char character = 'c';  // c = cat, d = dog, n = none
@@ -137,10 +148,12 @@ static void loadConfig() {
   conf.host = nvs.getString("host", PILOT_HOST).c_str();
   conf.port = nvs.getInt("port", PILOT_PORT);
   conf.token = nvs.getString("token", PILOT_TOKEN).c_str();
+  conf.url = nvs.getString("url", PILOT_URL).c_str();
   std::string why;
   configured = logic::validConfig(conf, why);
-  LOG("[cfg] %s (ssid=%s host=%s port=%d token=%s)\n", configured ? "ok" : ("missing " + why).c_str(),
-      conf.ssid.c_str(), conf.host.c_str(), conf.port, conf.token.empty() ? "no" : "yes");
+  LOG("[cfg] %s (ssid=%s host=%s port=%d url=%s token=%s)\n", configured ? "ok" : ("missing " + why).c_str(),
+      conf.ssid.c_str(), conf.host.c_str(), conf.port, conf.url.empty() ? "-" : conf.url.c_str(),
+      conf.token.empty() ? "no" : "yes");
 }
 
 // Diagnostics over USB (defined further down): STATE, POLL, PLAY, SONG, BEEP.
@@ -162,8 +175,8 @@ static void handleSerialLine(const String& line) {
   if (line == "SONG") { playSong(); Serial.println("SONG done"); return; }
   if (line == "BEEP") { beep(2); Serial.println("BEEP done"); return; }
   if (line == "CFG?") {
-    Serial.printf("CFG ssid=%s host=%s port=%d token=%s\n", conf.ssid.c_str(), conf.host.c_str(), conf.port,
-                  conf.token.empty() ? "no" : "set");
+    Serial.printf("CFG ssid=%s host=%s port=%d url=%s token=%s\n", conf.ssid.c_str(), conf.host.c_str(), conf.port,
+                  conf.url.empty() ? "-" : conf.url.c_str(), conf.token.empty() ? "no" : "set");
     return;
   }
   if (line == "INFO") {
@@ -190,6 +203,7 @@ static void handleSerialLine(const String& line) {
   c.host = (const char*)(j["host"] | "");
   c.port = j["port"] | 8788;
   c.token = (const char*)(j["token"] | "");
+  c.url = (const char*)(j["url"] | "");
   std::string why;
   if (!logic::validConfig(c, why)) {
     Serial.printf("CFG ERR %s\n", why.c_str());
@@ -200,6 +214,7 @@ static void handleSerialLine(const String& line) {
   nvs.putString("host", c.host.c_str());
   nvs.putInt("port", c.port);
   nvs.putString("token", c.token.c_str());
+  nvs.putString("url", c.url.c_str());
   Serial.println("CFG OK");
   Serial.flush();
   delay(300);
@@ -450,7 +465,10 @@ static bool wifiUp(uint32_t waitMs = 10000) {
   return false;
 }
 
+static bool vpsMode() { return !conf.url.empty(); }
+
 static bool resolveServer() {
+  if (vpsMode()) return true;  // the TLS client resolves the name itself
   if (ipKnown) return true;
   String h = conf.host.c_str();
   if (serverIp.fromString(h)) { ipKnown = true; return true; }
@@ -463,6 +481,18 @@ static bool resolveServer() {
   return false;
 }
 
+// Home: http://IP:port/path. VPS: https://url/path, certificate checked against the Let's Encrypt roots.
+static bool beginHttp(HTTPClient& http, const String& path) {
+  if (vpsMode()) {
+    tlsClient.setCACert(CA_LETSENCRYPT);
+    tlsClient.setHandshakeTimeout(15);
+    http.setConnectTimeout(10000);
+    return http.begin(tlsClient, String(logic::joinUrl(conf.url, path.c_str()).c_str()));
+  }
+  http.setConnectTimeout(5000);
+  return http.begin(plainClient, "http://" + serverIp.toString() + ":" + String(conf.port) + path);
+}
+
 // Returns the HTTP code or < 0: -100 no Wi-Fi, -101 server not found, other negatives from HTTPClient.
 static int request(const char* method, const String& path, const uint8_t* body, size_t len, const char* ctype,
                    uint32_t timeoutMs, String& out) {
@@ -470,8 +500,7 @@ static int request(const char* method, const String& path, const uint8_t* body, 
   if (!resolveServer()) return -101;
   HTTPClient http;
   http.setTimeout(timeoutMs);
-  http.setConnectTimeout(5000);
-  if (!http.begin("http://" + serverIp.toString() + ":" + String(conf.port) + path)) return -102;
+  if (!beginHttp(http, path)) return -102;
   http.addHeader("X-Pilot-Token", conf.token.c_str());
   int code;
   if (strcmp(method, "GET") == 0) {
@@ -648,8 +677,7 @@ static bool playAudio(const String& id, size_t bytesHint, const String& title, c
     int len = -1;
     HTTPClient http;
     http.setTimeout(15000);
-    http.setConnectTimeout(5000);
-    http.begin("http://" + serverIp.toString() + ":" + String(conf.port) + "/audio?id=" + id);
+    if (!beginHttp(http, "/audio?id=" + id)) { code = -102; continue; }
     http.addHeader("X-Pilot-Token", conf.token.c_str());
     code = http.GET();
     if (code == 200) {

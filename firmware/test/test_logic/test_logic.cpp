@@ -39,6 +39,27 @@ void test_config_validation() {
   TEST_ASSERT_FALSE(validConfig(c, why));
 }
 
+void test_vps_url_config() {
+  Config c;
+  std::string why;
+  c.ssid = "Phone";
+  c.token = std::string(32, 'x');
+  c.url = "https://pilot-1-2-3-4.sslip.io";
+  TEST_ASSERT_TRUE(validConfig(c, why));  // no host needed in VPS mode
+  c.url = "https://example.com:8443/pilot/";
+  TEST_ASSERT_TRUE(validConfig(c, why));
+  const char* bad[] = {"http://example.com", "https://", "https://a b", "https://x.com/?t=1", "https://u@x.com"};
+  for (const char* b : bad) {
+    c.url = b;
+    TEST_ASSERT_FALSE(validConfig(c, why));
+    TEST_ASSERT_EQUAL_STRING("url", why.c_str());
+  }
+  c.url = "https://x.com/" + std::string(120, 'a');
+  TEST_ASSERT_FALSE(validConfig(c, why));
+  TEST_ASSERT_EQUAL_STRING("https://x.com/pilot/status", joinUrl("https://x.com/pilot/", "/status").c_str());
+  TEST_ASSERT_EQUAL_STRING("https://x.com/status", joinUrl("https://x.com", "/status").c_str());
+}
+
 void test_alarm_due_once() {
   AlarmSeen last;
   TEST_ASSERT_FALSE(alarmDue(0, 100, "a", last));        // clock unknown
@@ -119,6 +140,7 @@ int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_wav_roundtrip);
   RUN_TEST(test_config_validation);
+  RUN_TEST(test_vps_url_config);
   RUN_TEST(test_alarm_due_once);
   RUN_TEST(test_poll_and_screen);
   RUN_TEST(test_wrap_and_pages);

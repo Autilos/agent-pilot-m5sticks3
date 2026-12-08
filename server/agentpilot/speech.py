@@ -1,7 +1,7 @@
 """Text -> short spoken WAV for the device speaker.
 
 shorten(): agent replies are long markdown; the device reads only the first 1-2 sentences.
-Speech(): engine from config - "system" (macOS `say`, Linux `espeak-ng`/`espeak`), "elevenlabs"
+Speech(): engine from config - "system" (macOS `say`; Linux Piper or `espeak-ng`/`espeak`), "elevenlabs"
 (user's own API key from the secrets file; falls back to the system voice on any error) or "off".
 Output: WAV 16 kHz mono 16-bit with a clean 44-byte header, loudness normalised for the tiny speaker.
 Spoken text is never logged.
@@ -15,6 +15,7 @@ import platform
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.error
@@ -127,26 +128,51 @@ def _read_wav(path):
         raise SpeechError("TTS returned a broken WAV") from e
 
 
+def _piper_exe(voice_conf):
+    """Piper CLI: next to this Python (pip install piper-tts in the same venv) or on PATH."""
+    name = voice_conf.get("piper_bin") or "piper"
+    if os.path.isabs(name):
+        return name if os.access(name, os.X_OK) else None
+    beside = os.path.join(os.path.dirname(sys.executable), name)
+    return beside if os.access(beside, os.X_OK) else shutil.which(name)
+
+
+def system_argv(src, dst, voice_conf, language="en", system=None):
+    """Command for the offline voice: macOS `say`, Linux Piper (if a model is set) or espeak-ng/espeak."""
+    system = system or platform.system()
+    if system == "Darwin" and shutil.which("say"):
+        argv = ["say", "-r", str(int(voice_conf.get("rate", 185))), "-f", src, "-o", dst,
+                "--file-format=WAVE", "--data-format=LEI16@16000"]
+        if voice_conf.get("system_voice"):
+            argv[1:1] = ["-v", voice_conf["system_voice"]]
+        return argv, None
+    model = os.path.expanduser(voice_conf.get("piper_model") or "")
+    if model:
+        exe = _piper_exe(voice_conf)
+        if not exe or not os.path.isfile(model):
+            raise SpeechError("Piper is set (voice.piper_model) but the program or the model is missing")
+        return [exe, "--model", model, "--output_file", dst], src  # text on stdin
+    exe = shutil.which("espeak-ng") or shutil.which("espeak")
+    if not exe:
+        raise SpeechError("No system voice found: install espeak-ng, set voice.piper_model, or use ElevenLabs")
+    return [exe, "-v", voice_conf.get("system_voice") or language, "-f", src, "-w", dst], None
+
+
 def system_tts(text, voice_conf, language="en", run=subprocess.run):
-    """macOS `say` or Linux espeak-ng/espeak -> (wav, seconds)."""
+    """Offline voice (macOS say / Linux Piper or espeak-ng) -> (wav, seconds)."""
     if not text:
         raise SpeechError("Empty text")
     with tempfile.TemporaryDirectory(prefix="agentpilot-tts-") as d:
         src, dst = os.path.join(d, "t.txt"), os.path.join(d, "t.wav")
         with open(src, "w", encoding="utf-8") as f:
             f.write(text)
-        if platform.system() == "Darwin" and shutil.which("say"):
-            argv = ["say", "-r", str(int(voice_conf.get("rate", 185))), "-f", src, "-o", dst,
-                    "--file-format=WAVE", "--data-format=LEI16@16000"]
-            if voice_conf.get("system_voice"):
-                argv[1:1] = ["-v", voice_conf["system_voice"]]
-        else:
-            exe = shutil.which("espeak-ng") or shutil.which("espeak")
-            if not exe:
-                raise SpeechError("No system TTS found (install espeak-ng)")
-            argv = [exe, "-v", voice_conf.get("system_voice") or language, "-f", src, "-w", dst]
+        argv, stdin_file = system_argv(src, dst, voice_conf, language)
         try:
-            run(argv, capture_output=True, timeout=60, check=True)
+            if stdin_file:
+                with open(stdin_file, "rb") as inp:
+                    run(argv, stdin=inp, capture_output=True, timeout=60, check=True)
+            else:
+                run(argv, capture_output=True, timeout=60, check=True)
         except (OSError, subprocess.SubprocessError) as e:
             raise SpeechError(f"System TTS failed: {type(e).__name__}") from e
         frames, rate = _read_wav(dst)

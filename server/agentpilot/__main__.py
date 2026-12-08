@@ -4,7 +4,7 @@
   python3 -m agentpilot start            run the server
   python3 -m agentpilot ask "text"       send a typed command to the agent (test without the device)
   python3 -m agentpilot device [--port /dev/cu.usbmodem...] [--print]
-                                         put Wi-Fi + server + token on the device over USB (needs pyserial),
+                                         put Wi-Fi + server (or VPS https URL) + token on the device over USB (needs pyserial),
                                          or print the line for the browser installer
   python3 -m agentpilot hook-install     add the Claude Code hook (Notification + Stop)
   python3 -m agentpilot hook-remove      remove it again

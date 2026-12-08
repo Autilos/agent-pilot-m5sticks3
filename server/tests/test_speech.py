@@ -1,5 +1,6 @@
 import io
 import urllib.error
+import wave
 
 import pytest
 
@@ -70,3 +71,47 @@ def test_read_secret_file_and_env(conf, tmp_path, monkeypatch):
     assert cfg.read_secret(conf, "ELEVENLABS_API_KEY") == "abc"
     monkeypatch.setenv("ELEVENLABS_API_KEY", "env")
     assert cfg.read_secret(conf, "ELEVENLABS_API_KEY") == "env"
+
+
+def test_system_argv_linux_piper_espeak_and_missing(tmp_path, monkeypatch):
+    v = {"rate": 185, "system_voice": "", "piper_model": "", "piper_bin": "piper"}
+    monkeypatch.setattr(speech.shutil, "which", lambda x: "/usr/bin/espeak-ng" if x == "espeak-ng" else None)
+    argv, stdin = speech.system_argv("in.txt", "out.wav", v, "pl", system="Linux")
+    assert argv == ["/usr/bin/espeak-ng", "-v", "pl", "-f", "in.txt", "-w", "out.wav"] and stdin is None
+    model = tmp_path / "pl_PL-gosia-medium.onnx"
+    model.write_bytes(b"x")
+    exe = tmp_path / "piper"
+    exe.write_text("#!/bin/sh\n")
+    exe.chmod(0o755)
+    argv, stdin = speech.system_argv("in.txt", "out.wav", dict(v, piper_model=str(model), piper_bin=str(exe)),
+                                     "pl", system="Linux")
+    assert argv == [str(exe), "--model", str(model), "--output_file", "out.wav"] and stdin == "in.txt"
+    with pytest.raises(speech.SpeechError):  # model set but missing: say so instead of silently using espeak
+        speech.system_argv("in.txt", "out.wav", dict(v, piper_model=str(tmp_path / "none.onnx")), "pl",
+                           system="Linux")
+    monkeypatch.setattr(speech.shutil, "which", lambda x: None)
+    with pytest.raises(speech.SpeechError):
+        speech.system_argv("in.txt", "out.wav", v, "pl", system="Linux")
+
+
+def test_piper_text_goes_on_stdin(tmp_path, monkeypatch):
+    model = tmp_path / "m.onnx"
+    model.write_bytes(b"x")
+    exe = tmp_path / "piper"
+    exe.write_text("#!/bin/sh\n")
+    exe.chmod(0o755)
+    seen = {}
+
+    def fake_run(argv, stdin=None, **kw):
+        seen["text"] = stdin.read().decode()
+        out = argv[argv.index("--output_file") + 1]
+        with wave.open(out, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(22050)
+            w.writeframes(b"\x10\x00" * 22050)
+
+    monkeypatch.setattr(speech.platform, "system", lambda: "Linux")
+    wav_, sec = speech.system_tts("Dzień dobry.", {"piper_model": str(model), "piper_bin": str(exe)}, "pl",
+                                  run=fake_run)
+    assert seen["text"] == "Dzień dobry." and wav_[:4] == b"RIFF" and abs(sec - 1.0) < 0.01

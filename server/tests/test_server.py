@@ -174,8 +174,9 @@ def http(conf):
     srv.shutdown()
 
 
-def call(url, data=None, token="t" * 32, ctype="application/json"):
-    req = urllib.request.Request(url, data=data, headers={"X-Pilot-Token": token, "Content-Type": ctype})
+def call(url, data=None, token="t" * 32, ctype="application/json", headers=None):
+    req = urllib.request.Request(url, data=data, headers=dict({"X-Pilot-Token": token, "Content-Type": ctype},
+                                                              **(headers or {})))
     try:
         with urllib.request.urlopen(req, timeout=5) as r:
             return r.status, r.read()
@@ -233,3 +234,15 @@ def test_carol_off_or_long_sentence_goes_to_agent(conf):
     conf["features"]["carol"] = True
     app = make_app(conf, text="play the test suite again and tell me why the jingle bells module fails")
     assert app.voice(wav(), "audio/wav")[1]["wait"]
+
+
+def test_proxied_requests_work_but_never_post_hook_events(http):
+    # VPS mode: nginx/Caddy on the same machine forwards the device (client 127.0.0.1 + X-Forwarded-For).
+    app, base = http
+    fwd = {"X-Forwarded-For": "203.0.113.7", "X-Real-IP": "203.0.113.7"}
+    assert call(base + "/status", headers=fwd)[0] == 200
+    assert call(base + "/status", headers=fwd, token="bad")[0] == 401
+    ev = json.dumps({"kind": "done", "title": "x"}).encode()
+    assert call(base + "/event", ev, headers=fwd)[0] == 403
+    assert call(base + "/event", ev, headers={"Forwarded": "for=203.0.113.7"})[0] == 403
+    assert call(base + "/event", ev)[0] == 200  # the hook on the VPS itself still works

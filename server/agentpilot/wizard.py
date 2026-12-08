@@ -3,7 +3,7 @@
 Writes, all OUTSIDE git and readable only by you (chmod 600):
   ~/.config/agent-pilot/config.json    server settings + token
   ~/.config/agent-pilot/secrets.env    API keys you typed (ElevenLabs, Anthropic), if any
-  ~/.config/agent-pilot/device.json    Wi-Fi, server address, token for the device
+  ~/.config/agent-pilot/device.json    Wi-Fi, server address (home) or https URL (VPS), token for the device
   firmware/include/secrets.h           same values for a PlatformIO build (git-ignored), optional
 and, only if you say yes, adds the Claude Code hook to ~/.claude/settings.json (backup kept).
 """
@@ -34,7 +34,7 @@ T = {
         "character_opts": {"cat": "cat", "dog": "dog", "none": "none (text only)"},
         "carol": "Christmas fun: \"play Jingle Bells\" plays the melody and the character dances?",
         "voice": "Voice for replies?",
-        "voice_opts": {"system": "system voice (free, offline)", "elevenlabs": "ElevenLabs (your own key)",
+        "voice_opts": {"system": "system voice (free, offline; Linux: espeak-ng or Piper)", "elevenlabs": "ElevenLabs (your own key)",
                        "off": "off (text on screen only)"},
         "eleven_key": "ElevenLabs API key",
         "eleven_voice": "ElevenLabs voice id",
@@ -45,8 +45,11 @@ T = {
         "subfolder": "Subfolder in the vault",
         "network": "Network mode",
         "network_opts": {"home": "home only (device and computer on the same Wi-Fi)",
-                         "vps": "away from home via a VPS (coming soon, not available yet)"},
-        "vps_soon": "VPS mode is not available yet - using home mode.",
+                         "vps": "VPS: this server runs on a VPS behind HTTPS, the device works on any Wi-Fi"},
+        "vps_url": "HTTPS address of this server as the device will see it (e.g. https://pilot.example.com)",
+        "vps_bad": "It must start with https:// (no spaces, ?, #), at most 128 characters.",
+        "vps_note": "VPS mode: the server listens on 127.0.0.1 only. Put nginx or Caddy with a Let's Encrypt "
+                    "certificate in front of it (README, section VPS mode).",
         "ssid": "Wi-Fi name (2.4 GHz)",
         "wifi_pass": "Wi-Fi password",
         "host": "Address of this computer as seen from the device",
@@ -73,7 +76,7 @@ T = {
         "character_opts": {"cat": "kot", "dog": "pies", "none": "brak (sam tekst)"},
         "carol": "Świąteczna zabawa: „zagraj kolędę” gra Jingle Bells, a postać tańczy?",
         "voice": "Głos odpowiedzi?",
-        "voice_opts": {"system": "głos systemowy (za darmo, offline)", "elevenlabs": "ElevenLabs (Twój klucz)",
+        "voice_opts": {"system": "głos systemowy (za darmo, offline; Linux: espeak-ng albo Piper)", "elevenlabs": "ElevenLabs (Twój klucz)",
                        "off": "wyłączony (tylko tekst na ekranie)"},
         "eleven_key": "Klucz API ElevenLabs",
         "eleven_voice": "Id głosu ElevenLabs",
@@ -84,8 +87,11 @@ T = {
         "subfolder": "Podfolder w vaulcie",
         "network": "Tryb sieci",
         "network_opts": {"home": "tylko dom (pilot i komputer w tej samej sieci Wi-Fi)",
-                         "vps": "poza domem przez VPS (wkrótce, jeszcze niedostępne)"},
-        "vps_soon": "Tryb VPS jeszcze nie działa - ustawiam tryb domowy.",
+                         "vps": "VPS: serwer na VPS za HTTPS, pilot działa w każdej sieci Wi-Fi"},
+        "vps_url": "Adres HTTPS tego serwera widziany z pilota (np. https://pilot.example.com)",
+        "vps_bad": "Musi zaczynać się od https:// (bez spacji, ?, #), najwyżej 128 znaków.",
+        "vps_note": "Tryb VPS: serwer słucha tylko na 127.0.0.1. Przed nim postaw nginx albo Caddy z certyfikatem "
+                    "Let's Encrypt (README, sekcja Tryb VPS).",
         "ssid": "Nazwa sieci Wi-Fi (2,4 GHz)",
         "wifi_pass": "Hasło Wi-Fi",
         "host": "Adres tego komputera widziany z pilota",
@@ -196,12 +202,17 @@ def ask_all(io, language=None):
         a["vault"] = io.text(t["vault"])
         a["subfolder"] = io.text(t["subfolder"], "Inbox")
     a["network"] = io.choice(t["network"], t["network_opts"], "home")
-    if a["network"] != "home":
-        io.say(t["vps_soon"])
-        a["network"] = "home"
+    if a["network"] == "vps":
+        while True:
+            a["vps_url"] = io.text(t["vps_url"]).rstrip("/")
+            if cfg.valid_vps_url(a["vps_url"]):
+                break
+            io.say(t["vps_bad"])
+        io.say(t["vps_note"])
     a["wifi_ssid"] = io.text(t["ssid"])
     a["wifi_pass"] = io.text(t["wifi_pass"], secret=True)
-    a["host"] = io.text(t["host"], default_host())
+    if a["network"] == "home":
+        a["host"] = io.text(t["host"], default_host())
     a["hook"] = io.yes(t["hook"], t, False) if shutil.which("claude") else False
     return a
 
@@ -234,6 +245,9 @@ def build(answers, token=None):
     conf["alarms"]["lat"], conf["alarms"]["lon"] = _latlon(a.get("weather"))
     conf["voice"]["engine"] = a.get("voice", "system")
     conf["voice"]["system_voice"] = a.get("system_voice") or ""
+    conf["voice"]["piper_model"] = a.get("piper_model") or ""
+    if a.get("claude_bin"):
+        ag["claude_bin"] = a["claude_bin"]
     if a.get("eleven_voice"):
         conf["voice"]["eleven_voice"] = a["eleven_voice"]
     conf["notes"]["mode"] = a.get("notes", "folder")
@@ -241,15 +255,23 @@ def build(answers, token=None):
         conf["notes"]["dir"] = a["notes_dir"]
     conf["notes"]["vault"] = a.get("vault") or ""
     conf["notes"]["subfolder"] = a.get("subfolder") or "Inbox"
-    conf["network"]["mode"] = "home"
+    vps = a.get("network") == "vps"
+    conf["network"]["mode"] = "vps" if vps else "home"
+    conf["network"]["vps_url"] = str(a.get("vps_url") or "").rstrip("/") if vps else ""
+    if vps:
+        conf["host"] = "127.0.0.1"  # only the reverse proxy on the same machine talks to the server
     cfg.validate(conf)
     secrets_ = {}
     if a.get("eleven_key"):
         secrets_["ELEVENLABS_API_KEY"] = a["eleven_key"]
     if a.get("anthropic_key"):
         secrets_["ANTHROPIC_API_KEY"] = a["anthropic_key"]
-    device = {"ssid": a.get("wifi_ssid") or "", "pass": a.get("wifi_pass") or "",
-              "host": a.get("host") or default_host(), "port": conf["port"], "token": conf["token"]}
+    device = {"ssid": a.get("wifi_ssid") or "", "pass": a.get("wifi_pass") or ""}
+    if vps:
+        device["url"] = conf["network"]["vps_url"]
+    else:
+        device.update({"host": a.get("host") or default_host(), "port": conf["port"]})
+    device["token"] = conf["token"]
     return conf, secrets_, device
 
 
@@ -262,8 +284,9 @@ def secrets_h(device):
             "#pragma once\n"
             f"#define PILOT_WIFI_SSID {_c_string(device['ssid'])}\n"
             f"#define PILOT_WIFI_PASS {_c_string(device['pass'])}\n"
-            f"#define PILOT_HOST {_c_string(device['host'])}\n"
-            f"#define PILOT_PORT {int(device['port'])}\n"
+            f"#define PILOT_HOST {_c_string(device.get('host', ''))}\n"
+            f"#define PILOT_PORT {int(device.get('port', 8788))}\n"
+            f"#define PILOT_URL {_c_string(device.get('url', ''))}\n"
             f"#define PILOT_TOKEN {_c_string(device['token'])}\n")
 
 

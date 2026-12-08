@@ -50,6 +50,9 @@ def address_allowed(addr):
     return ip.is_private and not ip.is_unspecified
 
 
+PROXY_HEADERS = ("X-Forwarded-For", "X-Real-IP", "Forwarded")
+
+
 def is_loopback(addr):
     try:
         ip = ipaddress.ip_address(addr.split("%")[0])
@@ -284,7 +287,10 @@ def make_handler(app):
 
         def _gate(self, token=True, loopback=False):
             addr = self.client_address[0]
-            if not address_allowed(addr) or (loopback and not is_loopback(addr)):
+            # Behind a reverse proxy (VPS mode) every request comes from 127.0.0.1; a proxied request
+            # carries X-Forwarded-For / X-Real-IP, so it is NOT this computer (no hook events from outside).
+            proxied = any(self.headers.get(h) for h in PROXY_HEADERS)
+            if not address_allowed(addr) or (loopback and (proxied or not is_loopback(addr))):
                 # The request body is not read: close the connection, or keep-alive would parse it as a request.
                 self.close_connection = True
                 self._send(403, {"ok": False, "err": "Not allowed from this address"})
@@ -378,7 +384,13 @@ def run(app):
     srv = ThreadingHTTPServer((host, port), make_handler(app))
     srv.daemon_threads = True
     threading.Thread(target=app.transcriber.warm_up, daemon=True).start()
-    app.log(f"agent-pilot listening on {host}:{port} (LAN/localhost only, token required), agent: {app.agent.name}")
+    if app.conf["network"]["mode"] == "vps":
+        where = f"VPS mode, reverse proxy -> {app.conf['network']['vps_url']}"
+        if host not in ("127.0.0.1", "::1", "localhost"):
+            app.log("warning: VPS mode should listen on 127.0.0.1 only (set \"host\": \"127.0.0.1\")")
+    else:
+        where = "LAN/localhost only"
+    app.log(f"agent-pilot listening on {host}:{port} ({where}, token required), agent: {app.agent.name}")
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

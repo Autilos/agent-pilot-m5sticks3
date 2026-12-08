@@ -22,6 +22,21 @@ class AudioError(Exception):
     pass
 
 
+def wav_samples(path):
+    """16 kHz mono 16-bit WAV -> float32 array for faster-whisper, without PyAV (some PyAV releases break
+    faster-whisper's decode_audio: "open() got an unexpected keyword argument 'metadata_errors'").
+    Any other format: the path itself, decoded by faster-whisper."""
+    try:
+        import numpy as np
+        with wave.open(path, "rb") as w:
+            if w.getframerate() != 16000 or w.getnchannels() != 1 or w.getsampwidth() != 2:
+                return path
+            frames = w.readframes(w.getnframes())
+        return np.frombuffer(frames, dtype="<i2").astype(np.float32) / 32768.0
+    except (ImportError, wave.Error, EOFError):
+        return path
+
+
 def pcm_to_wav(pcm, rate=16000):
     buf = io.BytesIO()
     with wave.open(buf, "wb") as w:
@@ -116,7 +131,8 @@ class Transcriber:
                 self._model = WhisperModel(self.t.get("model", "small"), device="cpu", compute_type="int8")
             if path is None:
                 return ""
-            segments, _ = self._model.transcribe(path, language=self.language, vad_filter=True, beam_size=5)
+            segments, _ = self._model.transcribe(wav_samples(path), language=self.language, vad_filter=True,
+                                                 beam_size=5)
             return " ".join(s.text.strip() for s in segments)
 
     def _whisper_cli(self, path, d):

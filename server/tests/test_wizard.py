@@ -73,17 +73,45 @@ class Script:
         self.said.append(s)
 
 
-def test_interactive_polish_vps_falls_back_to_home(monkeypatch):
+def test_interactive_polish_vps_mode(monkeypatch):
     monkeypatch.setattr(wizard.shutil, "which", lambda x: None)
-    s = Script(["1", "", "t", "", "", "2", "t", "3", "1", "~/notatki", "2", "Dom", "haslo", "mac.local"])
+    s = Script(["1", "", "t", "", "", "2", "t", "3", "1", "~/notatki", "2", "http://zle", "https://pilot.example.com/",
+                "Dom", "haslo"])
     a = wizard.ask_all(wizard.Interactive(ask=s.ask, say=s.say), "pl")
     assert a["agent"] == "claude" and a["character"] == "dog" and a["voice"] == "off" and a["carol"] is True
     assert a["notes"] == "folder" and a["notes_dir"] == "~/notatki"
-    assert a["network"] == "home" and any("VPS" in x for x in s.said)
+    assert a["network"] == "vps" and a["vps_url"] == "https://pilot.example.com"
+    assert any("https://" in x for x in s.said)  # the bad address was refused once
+    assert "host" not in a  # no LAN address question in VPS mode
     assert a["hook"] is False  # no claude on PATH -> not even asked
     assert not s.answers
     conf, _, dev = wizard.build(a)
     assert conf["language"] == "pl" and dev["ssid"] == "Dom"
+    assert conf["network"] == {"mode": "vps", "vps_url": "https://pilot.example.com"}
+    assert conf["host"] == "127.0.0.1"
+    assert dev["url"] == "https://pilot.example.com" and "host" not in dev
+
+
+def test_build_vps_device_and_secrets_h():
+    conf, _, dev = wizard.build(dict(BASE, network="vps", vps_url="https://p.example.com/pilot"), token="t" * 40)
+    assert dev == {"ssid": "Home", "pass": 'p"w\\d', "url": "https://p.example.com/pilot", "token": "t" * 40}
+    h = wizard.secrets_h(dev)
+    assert '#define PILOT_URL "https://p.example.com/pilot"' in h and '#define PILOT_HOST ""' in h
+
+
+def test_build_vps_needs_https():
+    with pytest.raises(cfg.ConfigError):
+        wizard.build(dict(BASE, network="vps", vps_url="http://p.example.com"))
+    with pytest.raises(cfg.ConfigError):
+        wizard.build(dict(BASE, network="vps", vps_url=""))
+
+
+def test_valid_vps_url():
+    assert cfg.valid_vps_url("https://m5-1-2-3-4.sslip.io")
+    assert cfg.valid_vps_url("https://example.com:8443/pilot")
+    for bad in ("http://x.com", "https://", "https://a b.com", "https://x.com/?t=1", "https://u@x.com",
+                "https://x.com/" + "a" * 130):
+        assert not cfg.valid_vps_url(bad), bad
 
 
 def test_interactive_english_hook_question(monkeypatch):

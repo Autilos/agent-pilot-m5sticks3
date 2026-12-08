@@ -52,8 +52,8 @@ python3 -m venv ~/.venvs/agent-pilot
 - świąteczna zabawa: „zagraj kolędę” gra Jingle Bells, a postać tańczy (tak/nie);
 - głos: systemowy / ElevenLabs z Twoim kluczem / wyłączony;
 - dokąd notatki: folder / vault Obsidiana / wyłączone;
-- sieć: tylko dom (tryb VPS widać jako „wkrótce”);
-- nazwa i hasło Wi-Fi oraz adres tego komputera;
+- sieć: dom (pilot i komputer w tej samej sieci Wi-Fi) albo VPS (sekcja 8);
+- nazwa i hasło Wi-Fi oraz adres tego komputera (tryb domowy) albo adres HTTPS (tryb VPS);
 - czy dopisać hook Claude Code (tylko po Twoim „tak”).
 
 ```sh
@@ -148,7 +148,8 @@ Nic nie trafia do autorów projektu. Brak telemetrii.
 
 - Serwer przyjmuje tylko localhost, adresy prywatne z sieci lokalnej (i Tailscale 100.64/10) i wymaga
   tokenu (`X-Pilot-Token`, porównanie w stałym czasie). `/event` (hooki) tylko z tego komputera.
-- W trybie domowym pilot rozmawia przez zwykłe HTTP w Twojej sieci Wi-Fi. Używaj zaufanej sieci.
+- W trybie domowym pilot rozmawia przez zwykłe HTTP w Twojej sieci Wi-Fi. Używaj zaufanej sieci. W trybie VPS
+  przez HTTPS ze sprawdzaniem certyfikatu (sekcja 8).
 - Klucze nigdy nie leżą w `config.json`; są w `secrets.env` (chmod 600) albo w środowisku.
 - Nowy token: kreator jeszcze raz, potem `python -m agentpilot device`.
 - Plik `.bin` zbudowany z `secrets.h` zawiera hasło Wi-Fi i token: nie udostępniaj go.
@@ -160,7 +161,7 @@ Nic nie trafia do autorów projektu. Brak telemetrii.
 
 ## 7. Ograniczenia (wersja 0.1)
 
-- Tylko sieć domowa: pilot i komputer w tej samej sieci Wi-Fi 2,4 GHz (ESP32 nie dołączy do Tailscale ani
+- Tryb domowy: pilot i komputer w tej samej sieci Wi-Fi 2,4 GHz (ESP32 nie dołączy do Tailscale ani
   do sieci 5 GHz).
 - Bez głębokiego uśpienia: z włączonym Wi-Fi akumulator 250 mAh wystarcza na kilka godzin; najlepiej na
   ładowarce albo w stacji.
@@ -168,14 +169,92 @@ Nic nie trafia do autorów projektu. Brak telemetrii.
 - Wbudowane czcionki nie mają polskich znaków: ekran pokazuje ASCII („zolw” zamiast „żółw”); głos je ma.
 - Polecenia budzika rozumie po polsku i po angielsku.
 - Sprawdzone: testy serwera, kompilacja firmware i przebieg z prawdziwym `claude -p` na macOS. Nowego
-  firmware nie uruchamiano jeszcze na urządzeniu; Linux i adaptery Codex/Orca/API tylko na atrapach.
+  firmware nie uruchamiano jeszcze na urządzeniu; serwer na Linuksie (Ubuntu 24.04)
+  sprawdzony w trybie VPS z prawdziwym `claude -p` (sekcja 8); adaptery Codex/Orca/API tylko na atrapach.
 
-## 8. W planach: tryb VPS
+## 8. Tryb VPS (bez komputera w domu)
 
-Poza domem pilot mógłby łączyć się przez hotspot telefonu z małym VPS-em, na którym działa ten serwer
-**i** Claude Code, więc żaden komputer w domu nie musiałby być włączony. W konfiguracji są już miejsca
-`network.mode` i `network.vps_url`; kreator pokazuje tę opcję jako „wkrótce”. Plan: HTTPS ze sprawdzaniem
-certyfikatu na pilocie, serwer i agent na VPS-ie, automatyczne przełączanie dom → VPS.
+Serwer **i** agent działają na małym VPS-ie z Linuksem. Pilot działa wtedy w każdej sieci Wi-Fi 2,4 GHz,
+także w hotspocie telefonu, a żaden komputer w domu nie musi być włączony. Pilot łączy się z VPS-em przez
+**HTTPS** i sprawdza certyfikat względem korzeni Let's Encrypt (ISRG Root X1/X2) wbudowanych w firmware;
+certyfikat z innego urzędu zostanie odrzucony.
+
+```
+M5StickS3 --dowolne Wi-Fi--> internet --HTTPS--> VPS: nginx albo Caddy (Let's Encrypt) --> 127.0.0.1:8788 server/
+                                                     faster-whisper, Piper/espeak-ng/ElevenLabs, claude -p
+```
+
+Potrzebujesz: VPS z Linuksem (sprawdzone na Ubuntu 24.04, 4 vCPU) z około **1 GB wolnej pamięci RAM**, Python
+3.10+, otwarte porty 80 i 443 i nazwę serwera. Bez domeny? `sslip.io` daje ją za darmo: dla IP `1.2.3.4`
+wpisz `pilot-1-2-3-4.sslip.io`.
+
+**Krok 1. Kod i zamiana mowy na tekst** (jako zwykły użytkownik, nie root)
+
+```sh
+git clone <to repozytorium> ~/agent-pilot
+python3 -m venv ~/agent-pilot/venv
+~/agent-pilot/venv/bin/pip install -r ~/agent-pilot/server/requirements-voice.txt
+```
+
+**Krok 2. Głos na Linuksie** (nie ma `say`). Wybierz jedno:
+
+- *Piper* (naturalny, offline, ~60 MB na głos): `~/agent-pilot/venv/bin/pip install piper-tts`, potem pobierz
+  głos (`.onnx` **i** `.onnx.json`) z https://huggingface.co/rhasspy/piper-voices, np.
+  `pl/pl_PL/gosia/medium/`, i wpisz ścieżkę do `.onnx` w `voice.piper_model`.
+- *espeak-ng* (robotyczny, mały): `sudo apt install espeak-ng`. Używany, gdy `voice.piper_model` jest pusty.
+- *ElevenLabs*: wybierz w kreatorze. Gdy nie ma żadnego głosu systemowego, a ElevenLabs zawiedzie, odpowiedź
+  pokaże się tylko jako tekst.
+
+**Krok 3. Agent na VPS-ie.** Zainstaluj Claude Code dla tego użytkownika i zaloguj się raz (`claude`). Na
+serwerze bez przeglądarki możesz zamiast tego zrobić długi token na swoim komputerze (`claude setup-token`),
+zapisać go na VPS-ie w `~/.config/agent-pilot/claude-token` (chmod 600) i ustawić `agent.claude_bin` na
+`server/deploy/claude-with-token.sh`. Sprawdź: `echo "powiedz ok" | claude -p`. Żeby odpowiadał na pytania w
+rodzaju „jaka jutro pogoda”, pozwól na narzędzia sieciowe tylko do odczytu:
+`"claude_args": ["--allowedTools", "WebSearch,WebFetch"]`.
+
+**Krok 4. Kreator:** `~/agent-pilot/venv/bin/python -m agentpilot setup --lang pl`, wybierz **VPS** i wpisz
+adres HTTPS (np. `https://pilot-1-2-3-4.sslip.io`). Serwer słucha wtedy tylko na `127.0.0.1`; kreator nie pyta
+o adres komputera w sieci domowej.
+
+**Krok 5. Start razem z serwerem:** `server/autostart/agent-pilot-vps.service` (usługa systemowa systemd z
+`User=` i `MemoryMax=2G`; komendy są w komentarzu pliku). Sprawdź: `curl http://127.0.0.1:8788/health`.
+
+**Krok 6. HTTPS przed serwerem.** Wybierz jedno:
+
+- *nginx + certbot:* `server/deploy/nginx-agent-pilot.conf` (skopiuj do `sites-available`, włącz, `nginx -t`,
+  przeładuj), potem `sudo certbot --nginx -d pilot-1-2-3-4.sslip.io`. certbot dopisuje certyfikat tylko do
+  tego pliku i sam go odnawia. Zostaw `proxy_read_timeout 120s` i `client_max_body_size 8m`.
+- *Caddy:* `server/deploy/Caddyfile`. Caddy sam pobiera i odnawia certyfikat.
+
+Sprawdź ze swojego komputera: `curl https://pilot-1-2-3-4.sslip.io/health` wypisuje `{"ok":true}`, a `/status`
+bez tokenu odpowiada 401.
+
+**Krok 7. Adres do pilota.** Na VPS-ie: `python -m agentpilot device --print` wypisuje linię
+(`CFG {"ssid":..,"pass":..,"url":"https://..","token":..}`); wklej ją w instalatorze w przeglądarce albo wyślij
+przez USB ze swojego komputera. Wpisz sieć Wi-Fi, w której pilot będzie pracował (dom albo hotspot telefonu).
+
+**Zmierzone** (08.12.2026, zapytania wysłane z komputera dokładnie tak jak wysyła je pilot, przez HTTPS do VPS-a
+4 vCPU / 8 GB, faster-whisper `small` int8, Piper):
+
+| Krok | Czas |
+|---|---|
+| wysłanie + transkrypcja polecenia 1,5-3 s | 1,7-2,9 s |
+| budzik, przypomnienie, lista budzików (bez agenta) | 2,7-3,1 s do pobrania mówionego potwierdzenia |
+| notatka głosowa zapisana | 2,1 s |
+| Claude Code, krótkie pytanie („ile jest sześć razy siedem”) | 5,8 s od wysłania, razem 8,2 s |
+| Claude Code z wyszukiwaniem („jaka jutro pogoda w Krakowie”) | 42 s od wysłania, razem 45 s |
+| pamięć serwera | ~500-670 MB po wczytaniu modelu, szczyt ~930 MB |
+
+Sam pilot dokłada do każdego zapytania uzgadnianie TLS (~1-4 s na ESP32).
+
+**Bezpieczeństwo w trybie VPS.** Serwer słucha tylko na `127.0.0.1`, więc jedyna droga to serwer proxy; każde
+zapytanie wymaga tokenu. Zdarzenia z hooków (`/event`) przychodzące przez proxy (`X-Forwarded-For` /
+`X-Real-IP`) są odrzucane. Publiczne nazwy typu `*.sslip.io` boty skanują w ciągu kilku minut; dostają 404/401,
+ale trzymaj token w tajemnicy (kreator robi 43 znaki).
+
+**Ograniczenia.** Z ustawionym `url` pilot zawsze idzie przez VPS (bez automatycznego przełączania dom/VPS).
+Tryb VPS sprawdzono od początku do końca z komputera; ścieżka HTTPS w firmware się kompiluje i przechodzi testy
+logiki, ale nie uruchamiano jej jeszcze na urządzeniu.
 
 ## 9. Dla programistów
 

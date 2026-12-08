@@ -47,9 +47,13 @@ DEFAULTS = {
         "carol": False,
     },
     "voice": {
-        # system (macOS say / espeak-ng) | elevenlabs (your own key) | off (text only on screen)
+        # system (macOS say; Linux: piper if piper_model is set, else espeak-ng)
+        # | elevenlabs (your own key) | off (text only on screen)
         "engine": "system",
         "system_voice": "",
+        # Linux only: path to a Piper voice (.onnx, e.g. pl_PL-gosia-medium.onnx); empty = espeak-ng.
+        "piper_model": "",
+        "piper_bin": "piper",
         "rate": 185,
         "eleven_voice": "21m00Tcm4TlvDq8ikWAM",
         "eleven_model": "eleven_multilingual_v2",
@@ -67,7 +71,9 @@ DEFAULTS = {
         "max_seconds": 125,
     },
     "network": {
-        # home = device and computer on the same Wi-Fi. "vps" is reserved for a later version.
+        # home = device and computer on the same Wi-Fi.
+        # vps  = this server runs on a VPS behind an HTTPS reverse proxy (nginx or Caddy); the device
+        #        connects to vps_url (https://...) and the server listens on 127.0.0.1 only.
         "mode": "home",
         "vps_url": "",
     },
@@ -125,9 +131,20 @@ def validate(conf):
         raise ConfigError("features.character must be cat, dog or none.")
     if conf["language"] not in ("en", "pl"):
         raise ConfigError("language must be en or pl.")
-    if conf["network"]["mode"] != "home":
-        raise ConfigError("network.mode: only 'home' works in this version (VPS mode is planned).")
+    if conf["network"]["mode"] not in ("home", "vps"):
+        raise ConfigError("network.mode must be home or vps.")
+    if conf["network"]["mode"] == "vps" and not valid_vps_url(conf["network"].get("vps_url")):
+        raise ConfigError("network.vps_url must be an https:// address (e.g. https://pilot.example.com).")
     return conf
+
+
+def valid_vps_url(url):
+    """https://host[:port][/path], no spaces, query or fragment; at most 128 characters (device limit)."""
+    url = str(url or "")
+    if not url.startswith("https://") or len(url) > 128 or any(c in url for c in " ?#\"'\\"):
+        return False
+    host = url[len("https://"):].split("/", 1)[0]
+    return bool(host) and "@" not in host
 
 
 def load(path=None):

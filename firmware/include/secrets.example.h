@@ -7,4 +7,5 @@
 #define PILOT_WIFI_PASS "wifi-password"
 #define PILOT_HOST "my-computer.local"  // or an IP address, e.g. "192.168.1.20"
 #define PILOT_PORT 8788
+#define PILOT_URL ""             // VPS mode: "https://pilot.example.com" (then PILOT_HOST is not used)
 #define PILOT_TOKEN "paste-token-from-python3-m-agentpilot-token"

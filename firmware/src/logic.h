@@ -99,12 +99,30 @@ inline Screen screenState(uint32_t idleMs, uint32_t dimAfter = 15000, uint32_t o
 // Device configuration (from NVS, serial "CFG {json}" or secrets.h).
 struct Config {
   std::string ssid, pass, host, token;
+  std::string url;  // VPS mode: https://host[:port][/path]; empty = home mode (http://host:port)
   int port = 8788;
 };
+inline bool validUrl(const std::string& u) {
+  const std::string pre = "https://";
+  if (u.size() <= pre.size() || u.size() > 128 || u.compare(0, pre.size(), pre) != 0) return false;
+  if (u.find_first_of(" ?#\"'\\") != std::string::npos) return false;
+  std::string host = u.substr(pre.size(), u.find('/', pre.size()) - pre.size());
+  return !host.empty() && host.find('@') == std::string::npos;
+}
+// url + "/status" without a double slash.
+inline std::string joinUrl(std::string base, const std::string& path) {
+  while (!base.empty() && base.back() == '/') base.pop_back();
+  return base + path;
+}
 inline bool validConfig(const Config& c, std::string& why) {
   if (c.ssid.empty() || c.ssid.size() > 32) { why = "ssid"; return false; }
   if (c.pass.size() > 63) { why = "pass"; return false; }
-  if (c.host.empty() || c.host.size() > 64 || c.host.find_first_of(" /:?#") != std::string::npos) { why = "host"; return false; }
+  if (!c.url.empty()) {
+    if (!validUrl(c.url)) { why = "url"; return false; }
+  } else if (c.host.empty() || c.host.size() > 64 || c.host.find_first_of(" /:?#") != std::string::npos) {
+    why = "host";
+    return false;
+  }
   if (c.port < 1 || c.port > 65535) { why = "port"; return false; }
   if (c.token.size() < 24 || c.token.size() > 128) { why = "token"; return false; }
   why.clear();
