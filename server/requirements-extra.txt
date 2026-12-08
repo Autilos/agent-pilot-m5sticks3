@@ -1,4 +1,0 @@
-# optional extras
-pyserial>=3.5      # python3 -m agentpilot device (USB setup)
-anthropic            # agent type "api"
-pytest>=8
