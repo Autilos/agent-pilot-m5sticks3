@@ -1,0 +1,15 @@
+# Caddy in front of Agent Pilot on a VPS: gets and renews the Let's Encrypt certificate by itself.
+# Replace pilot.example.com, then: sudo cp deploy/Caddyfile /etc/caddy/Caddyfile && sudo systemctl reload caddy
+# (or add the block to your existing Caddyfile). Ports 80 and 443 must be open.
+pilot.example.com {
+    request_body {
+        max_size 8MB
+    }
+    reverse_proxy 127.0.0.1:8788 {
+        # Caddy sends X-Forwarded-For itself; the server then refuses hook events from outside.
+        transport http {
+            read_timeout 120s
+            write_timeout 120s
+        }
+    }
+}

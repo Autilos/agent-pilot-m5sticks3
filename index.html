@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Pilot - install</title>
+<!-- ESP Web Tools (Apache-2.0): flashes ESP32 boards from Chrome/Edge over Web Serial. -->
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; color: #222; }
+  h1 { margin-bottom: .2rem } h2 { margin-top: 2rem }
+  textarea { width: 100%; height: 5.5rem; font: 13px monospace; }
+  button { font-size: 1rem; padding: .4rem 1rem; }
+  .note { background: #f4f4f4; padding: .6rem .8rem; border-radius: 6px; }
+  #log { white-space: pre-wrap; font: 13px monospace; color: #333; }
+</style>
+</head>
+<body>
+<h1>Agent Pilot</h1>
+<p>Voice remote for Claude Code / Codex on M5StickS3. Use Chrome or Edge on a computer (Web Serial).
+Code and full instructions: <a href="https://github.com/Autilos/agent-pilot-m5sticks3">github.com/Autilos/agent-pilot-m5sticks3</a>.</p>
+<p class="note" lang="pl"><b>Po polsku:</b> otwórz tę stronę w Chrome albo Edge na komputerze, podłącz M5StickS3
+kablem USB-C z transmisją danych i kliknij <b>Install</b> (krok 1). Potem wklej linię z
+<code>python3 -m agentpilot device --print</code> i kliknij <b>Send to the device</b> (krok 2).
+Instrukcja: <a href="https://github.com/Autilos/agent-pilot-m5sticks3/blob/main/README.pl.md">README.pl.md</a>.</p>
+
+<h2>1. Install the firmware</h2>
+<p>Connect the M5StickS3 with a USB-C <b>data</b> cable and click:</p>
+<esp-web-install-button manifest="manifest.json"></esp-web-install-button>
+<p class="note">If the port does not show up: try another cable (many cables only charge), then put the StickS3
+into download mode (see the M5Stack docs for StickS3) and try again. Safari and Firefox have no Web Serial.
+The firmware is generic: it holds no Wi-Fi name, password or token until you send them in step 2.</p>
+
+<h2>2. Put Wi-Fi and the token on the device</h2>
+<p>On your computer run <code>python3 -m agentpilot device --print</code> (after
+<code>python3 -m agentpilot setup</code>) and paste the line below. It contains your Wi-Fi password and token:
+it goes only over the USB cable to the device; this page sends it nowhere else.</p>
+<textarea id="cfg" placeholder='CFG {"ssid":"...","pass":"...","host":"my-computer.local","port":8788,"token":"..."}  (VPS: "url":"https://..." instead of host/port)'></textarea>
+<p><button id="send">Send to the device</button></p>
+<div id="log"></div>
+
+<script>
+const log = (s) => { document.getElementById("log").textContent += s + "\n"; };
+document.getElementById("send").addEventListener("click", async () => {
+  let line = document.getElementById("cfg").value.trim();
+  if (!line.startsWith("CFG ")) line = "CFG " + line;
+  try { JSON.parse(line.slice(4)); } catch (e) { log("That is not valid JSON."); return; }
+  if (!("serial" in navigator)) { log("This browser has no Web Serial. Use Chrome or Edge."); return; }
+  let port;
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200 });
+  } catch (e) { log("Could not open the port: " + e.message); return; }
+  const writer = port.writable.getWriter();
+  const reader = port.readable.pipeThrough(new TextDecoderStream()).getReader();
+  await new Promise((r) => setTimeout(r, 1500));
+  await writer.write(new TextEncoder().encode(line + "\n"));
+  writer.releaseLock();
+  let buf = "", done = false;
+  const timer = setTimeout(() => { if (!done) { log("No answer from the device."); reader.cancel(); } }, 8000);
+  try {
+    while (!done) {
+      const { value, done: end } = await reader.read();
+      if (end) break;
+      buf += value;
+      for (const l of buf.split("\n")) {
+        if (l.startsWith("CFG OK")) { log("Saved. The device restarts and connects to Wi-Fi."); done = true; }
+        else if (l.startsWith("CFG ERR")) { log("Device refused: " + l.slice(8) + " (check that field)."); done = true; }
+      }
+      buf = buf.slice(buf.lastIndexOf("\n") + 1);
+    }
+  } catch (e) { /* the port closes when the device restarts */ }
+  clearTimeout(timer);
+  try { reader.releaseLock(); await port.close(); } catch (e) {}
+});
+</script>
+</body>
+</html>

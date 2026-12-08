@@ -1,0 +1,12 @@
+# Linux (systemd user service). Edit the two paths, then:
+#   cp autostart/agent-pilot.service ~/.config/systemd/user/ && systemctl --user enable --now agent-pilot
+[Unit]
+Description=Agent Pilot server
+
+[Service]
+WorkingDirectory=%h/agent-pilot/server
+ExecStart=%h/.venvs/agent-pilot/bin/python -m agentpilot start
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
