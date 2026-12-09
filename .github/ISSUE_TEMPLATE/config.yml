@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/Autilos/agent-pilot-m5sticks3/security/policy
+    about: Please do not open a public issue for security problems. See SECURITY.md for private reporting.
