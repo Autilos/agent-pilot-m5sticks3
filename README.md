@@ -1,5 +1,7 @@
 # Agent Pilot
 
+[![tests](https://github.com/Autilos/agent-pilot-m5sticks3/actions/workflows/tests.yml/badge.svg)](https://github.com/Autilos/agent-pilot-m5sticks3/actions/workflows/tests.yml)
+
 A pocket voice remote for AI coding agents. Hold a button on an **M5StickS3**, say what you want, and
 **Claude Code** (or **Codex**, an **Orca** bot, or plain **Claude API**) gets the command. The answer comes
 back as speech from the tiny speaker plus text on the screen. The remote also **beeps when Claude Code

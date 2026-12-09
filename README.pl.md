@@ -1,5 +1,7 @@
 # Agent Pilot
 
+[![tests](https://github.com/Autilos/agent-pilot-m5sticks3/actions/workflows/tests.yml/badge.svg)](https://github.com/Autilos/agent-pilot-m5sticks3/actions/workflows/tests.yml)
+
 Kieszonkowy pilot głosowy dla agentów AI do programowania. Przytrzymujesz przycisk na **M5StickS3**,
 mówisz, co chcesz, a polecenie dostaje **Claude Code** (albo **Codex**, bot w **Orce** lub samo **API
 Claude**). Odpowiedź wraca głosem z małego głośnika i tekstem na ekranie. Pilot **pika, gdy Claude Code
